@@ -130,47 +130,50 @@ export default function Home() {
 
   // ── upsert helper ──────────────────────────────────────────────────────────
   const upsert = async (date: string, newCount: number) => {
+    const countInt = Math.floor(newCount); // ensure integer
     setSaving(true);
     const { error } = await supabase.from("daily_logs").upsert(
-      { log_date: date, count: newCount, quota, updated_at: new Date().toISOString() },
+      { log_date: date, count: countInt },
       { onConflict: "log_date" }
     );
     if (!error) {
+      // optimistic local update
       setEntries((prev) => ({
         ...prev,
-        [date]: { ...(prev[date] ?? { log_date: date, quota }), count: newCount } as DayEntry,
+        [date]: { ...(prev[date] ?? { log_date: date, count: 0 }), log_date: date, count: countInt } as DayEntry,
       }));
-      loadMasterTotal();
       setPopDate(date);
       setTimeout(() => setPopDate(null), 400);
+      // full re-fetch to keep everything in sync
+      await Promise.all([loadEntries(), loadMasterTotal()]);
     }
     setSaving(false);
+    return !error;
   };
 
   // ── add quota ──────────────────────────────────────────────────────────────
-  const addQuota = () => {
+  const addQuota = async () => {
     const next = todayCount + quota;
-    upsert(todayStr, next);
-    showToast(`+${quota} added! 🌸`);
+    const ok = await upsert(todayStr, next);
+    if (ok) showToast(`+${quota} added! 🌸`);
   };
 
   // ── add custom ─────────────────────────────────────────────────────────────
-  const addCustom = () => {
+  const addCustom = async () => {
     const n = parseInt(customAmt);
     if (isNaN(n) || n <= 0) return;
     const next = todayCount + n;
-    upsert(todayStr, next);
-    setCustomAmt("");
-    showToast(`+${n} added! 🌸`);
+    const ok = await upsert(todayStr, next);
+    if (ok) { setCustomAmt(""); showToast(`+${n} added! 🌸`); }
   };
 
   // ── inline edit save ───────────────────────────────────────────────────────
   const saveEdit = async (date: string) => {
     const n = parseInt(editVal);
     if (isNaN(n) || n < 0) { setEditingDate(null); return; }
-    await upsert(date, n);
+    const ok = await upsert(date, n);
     setEditingDate(null);
-    showToast("Updated ✓");
+    if (ok) showToast("Updated ✓");
   };
 
   // ── save settings ──────────────────────────────────────────────────────────
